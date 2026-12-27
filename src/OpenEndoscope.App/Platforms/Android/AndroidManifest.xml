@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
+  <!--
+    targetSdkVersion 28 is deliberate: Android 10 refuses USB video devices to apps that target a
+    newer version, and legacy storage lets captures go straight into DCIM.
+  -->
+  <uses-sdk android:targetSdkVersion="28" />
+
+  <uses-feature android:name="android.hardware.usb.host" />
+  <!-- Android requires this before it grants access to a USB video device. -->
+  <uses-permission android:name="android.permission.CAMERA" />
+  <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />
+  <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
+
+  <!-- Requested by the camera library but not needed here. -->
+  <uses-permission android:name="android.permission.RECORD_AUDIO" tools:node="remove" />
+  <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" tools:node="remove" />
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE" tools:node="remove" />
+
+  <application android:allowBackup="false" android:icon="@mipmap/appicon" android:label="OpenEndoscope" />
+</manifest>

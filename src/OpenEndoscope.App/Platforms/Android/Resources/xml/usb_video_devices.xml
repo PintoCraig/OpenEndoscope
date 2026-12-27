@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <!-- Class 239 / subclass 2: composite device with interface associations, typical for UVC cameras. -->
+  <usb-device class="239" subclass="2" />
+  <!-- Class 14: USB video. -->
+  <usb-device class="14" />
+</resources>

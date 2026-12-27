@@ -1,0 +1,10 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/OpenEndoscope.App/OpenEndoscope.App.csproj" />
+    <Project Path="src/OpenEndoscope.Core/OpenEndoscope.Core.csproj" />
+    <Project Path="src/OpenEndoscope.Uvc/OpenEndoscope.Uvc.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/OpenEndoscope.Core.Tests/OpenEndoscope.Core.Tests.csproj" />
+  </Folder>
+</Solution>

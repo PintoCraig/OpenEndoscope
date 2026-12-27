@@ -1,0 +1,10 @@
+<metadata>
+  <!-- A protected field of a non-public type; not usable from C#. -->
+  <remove-node path="/api/package[@name='com.herohan.uvcapp']/class[@name='CameraHelper']/field[@name='mService']" />
+
+  <!-- OpenGL internals the app never calls, which reference non-public types. -->
+  <remove-node path="/api/package[@name='com.serenegiant.opengl']/class[@name='GLDrawer2D']" />
+
+  <!-- Java has both IImageCapture and ImageCapture; they collide once C# adds its own "I" prefix. -->
+  <attr path="/api/package[@name='com.herohan.uvcapp']/interface[@name='IImageCapture']" name="managedName">IImageCaptureApi</attr>
+</metadata>

@@ -1,0 +1,15 @@
+<Project>
+  <!--
+    Use the user-writable Android SDK rather than the Visual Studio one under
+    Program Files, which needs elevation to install platforms into.
+
+    Override on another machine by setting the ANDROID_HOME environment variable.
+  -->
+  <PropertyGroup Condition="'$(ANDROID_HOME)' != ''">
+    <AndroidSdkDirectory>$(ANDROID_HOME)</AndroidSdkDirectory>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(ANDROID_HOME)' == '' AND '$(OS)' == 'Windows_NT' AND Exists('$(LOCALAPPDATA)\Android\Sdk')">
+    <AndroidSdkDirectory>$(LOCALAPPDATA)\Android\Sdk</AndroidSdkDirectory>
+  </PropertyGroup>
+</Project>
