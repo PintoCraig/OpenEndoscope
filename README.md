@@ -7,10 +7,15 @@ standard USB Video Class (UVC). No accounts, no ads, no analytics, and no intern
 
 - Live view from a USB (OTG) camera
 - Photos and video (no audio), saved to `DCIM/OpenEndoscope`
-- Rotate, mirror and flip
-- Resolution picker
+- Rotate in 90 degree steps or to any angle with a dial, mirror and flip.
+  A free angle is applied to the live view and photos, not to videos
+- Brightness, if the camera has that control
+- Resolution, image format and frame rate, as far as the camera offers a choice
+- Compare the live view with a saved photo
+- Floating preview on top of other apps (needs the "display over other apps" permission)
 - The camera's own shutter button, if it has one and reports it
-- Gallery with open, share and delete
+- Gallery grouped by day, with open, share and delete, one file or several
+- Settings: clear cache, version and source code link
 
 ## Status
 
@@ -19,12 +24,13 @@ Early, and **tested with only one camera and one phone**:
 | | |
 |---|---|
 | Camera | USB ID `1902:8301`, reports itself as "HD camera" by "Generic", version 1.00 |
-| Sold as | Unbranded "7MM Android Endoscope Camera 3 IN1 Micro USB Type C Borescope" ([AliExpress listing](https://de.aliexpress.com/item/1005006221036657.html)) |
+| Sold as | "7MM Android Endoscope Camera 3 IN1 Micro USB Type C Borescope" ([AliExpress listing](https://de.aliexpress.com/item/1005006221036657.html)) |
 | Resolutions offered | 640 x 480 (maximum), 320 x 240 |
 | Phone | LG G6 (LG-H870), Android 9 |
 
-Live view, photo capture, video recording and the camera's shutter button work on that setup. Other
-hardware is untested. Reports are welcome; please include your camera's USB ID.
+Live view, photo capture, video recording and the camera's shutter button work on that setup. The free
+angle dial, brightness, comparing with a live picture, the floating window and format settings have not
+been tried with the camera yet. Other hardware is untested. Reports are welcome; please include your camera's USB ID.
 
 LED brightness is not controlled by the app. On the tested endoscope it is a hardware wheel on the cable.
 
@@ -71,8 +77,12 @@ On Android 11 and newer, use *Developer options > Wireless debugging* instead.
 
 ## Why it targets Android API 28
 
-Android 10 refuses access to USB video devices to apps that target a newer version. This means the
-app is meant to be installed directly (sideloaded), not published on Google Play.
+An Android app declares a "target" version: the newest Android behaviour it says it is built for.
+This app declares Android 9 (API 28) but still installs and runs on newer versions.
+
+The reason is a known fault in Android 10: it denies permission to use a USB camera to apps that
+target anything newer than API 28. Google Play only accepts apps that target a recent version, so
+this app is installed by downloading the APK ("sideloading") instead.
 
 ## Licence
 

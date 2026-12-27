@@ -15,9 +15,10 @@ namespace OpenEndoscope.App.Camera;
 public sealed class UvcCamera : IDisposable
 {
     private CameraHelper? _helper;
-    private Surface? _surface;
-    private AspectRatioSurfaceView? _view;
-    private bool _surfaceAdded;
+    // The in-app preview and the floating window can each show the picture.
+    private readonly Dictionary<Surface, AspectRatioTextureView> _outputs = [];
+    private readonly HashSet<Surface> _added = [];
+    private int? _type;
 
     public bool IsOpen { get; private set; }
     public bool IsRecording { get; private set; }
@@ -39,39 +40,91 @@ public sealed class UvcCamera : IDisposable
         _helper.SetStateCallback(new StateCallback(this));
     }
 
-    public void AttachSurface(Surface surface, AspectRatioSurfaceView view)
+    public void AttachOutput(Surface surface, AspectRatioTextureView view)
     {
-        _surface = surface;
-        _view = view;
-        AddSurfaceIfReady();
+        _outputs[surface] = view;
+        AddOutputs();
     }
 
-    public void DetachSurface()
+    public void DetachOutput(Surface surface)
     {
-        if (_surfaceAdded) _helper?.RemoveSurface(_surface);
-        _surfaceAdded = false;
-        _surface = null;
-        _view = null;
+        if (_added.Remove(surface)) _helper?.RemoveSurface(surface);
+        _outputs.Remove(surface);
     }
 
     public IReadOnlyList<VideoMode> SupportedModes() => IsOpen
         ? VideoMode.Normalize(Sizes().Select(s => new VideoMode(s.Width, s.Height)))
         : [];
 
-    public void SetMode(VideoMode mode)
+    /// <summary>Every format and frame-rate list the camera offers, for all resolutions.</summary>
+    public IReadOnlyList<StreamOption> StreamOptions() => IsOpen
+        ? Sizes().Select(ToOption).ToList()
+        : [];
+
+    public int? Format => _type;
+    public int? FrameRate { get; private set; }
+
+    public void SetMode(VideoMode mode) => Restart(mode, _type, FrameRate);
+
+    public void SetStream(int type, int fps)
+    {
+        if (Mode is { } mode) Restart(mode, type, fps);
+    }
+
+    /// <summary>Brightness from 0 to 100, or null if the camera has no brightness control.</summary>
+    public int? Brightness
+    {
+        get => IsOpen && _helper?.UVCControl is { IsBrightnessEnable: true } c ? c.BrightnessPercent : null;
+        set
+        {
+            if (value is { } percent && IsOpen && _helper?.UVCControl is { IsBrightnessEnable: true } c)
+                c.BrightnessPercent = percent;
+        }
+    }
+
+    private void Restart(VideoMode mode, int? type, int? fps)
     {
         if (!IsOpen || IsRecording || _helper is null) return;
-        if (FindSize(mode) is not { } size) return;
+        if (PickSize(mode, type, fps) is not { } size) return;
 
         _helper.StopPreview();
         _helper.PreviewSize = size;
         _helper.StartPreview();
 
-        Mode = mode;
-        Preferences.Default.Set("width", mode.Width);
-        Preferences.Default.Set("height", mode.Height);
+        Remember(mode, size);
         UpdateAspectRatio();
         StateChanged?.Invoke();
+    }
+
+    private void Remember(VideoMode mode, Size size)
+    {
+        Mode = mode;
+        _type = size.Type;
+        FrameRate = size.Fps;
+        Preferences.Default.Set("width", mode.Width);
+        Preferences.Default.Set("height", mode.Height);
+        Preferences.Default.Set("format", size.Type);
+        Preferences.Default.Set("fps", size.Fps);
+    }
+
+    private static int? Saved_(string key) =>
+        Preferences.Default.ContainsKey(key) ? Preferences.Default.Get(key, 0) : null;
+
+    private static StreamOption ToOption(Size size)
+    {
+        var rates = size.FpsList?.Cast<object>().Select(o => Convert.ToInt32(o.ToString())).ToList() ?? [];
+        return new StreamOption(new VideoMode(size.Width, size.Height), size.Type, rates);
+    }
+
+    private Size? PickSize(VideoMode mode, int? type, int? fps)
+    {
+        var sizes = Sizes().ToList();
+        if (StreamOption.Choose(sizes.Select(ToOption), mode, type, fps) is not { } choice) return null;
+
+        var found = sizes.First(s => s.Width == mode.Width && s.Height == mode.Height && s.Type == choice.Option.Type);
+        var size = found.Clone()!;
+        if (choice.Fps > 0) size.Fps = choice.Fps;
+        return size;
     }
 
     public void SetOrientation(ViewOrientation orientation)
@@ -83,11 +136,14 @@ public sealed class UvcCamera : IDisposable
         StateChanged?.Invoke();
     }
 
+    /// <summary>Extra clockwise tilt in degrees, applied to the screen picture and to saved photos.</summary>
+    public double Tilt { get; set; }
+
     public void TakePhoto(string path)
     {
         if (!IsOpen || _helper is null) return;
         var options = new IImageCaptureApi.OutputFileOptions.Builder(new Java.IO.File(path)).Build();
-        _helper.TakePicture(options, new PhotoCallback(this, path));
+        _helper.TakePicture(options, new PhotoCallback(this, path, Tilt));
     }
 
     public void StartRecording(string path)
@@ -112,7 +168,7 @@ public sealed class UvcCamera : IDisposable
     public void Dispose()
     {
         StopRecording();
-        DetachSurface();
+        foreach (var surface in _outputs.Keys.ToList()) DetachOutput(surface);
         _helper?.Release();
         _helper = null;
         IsOpen = IsRecording = false;
@@ -120,15 +176,20 @@ public sealed class UvcCamera : IDisposable
 
     private IEnumerable<Size> Sizes() => _helper?.SupportedSizeList ?? Enumerable.Empty<Size>();
 
-    private Size? FindSize(VideoMode mode) =>
-        Sizes().FirstOrDefault(s => s.Width == mode.Width && s.Height == mode.Height);
-
-    private void AddSurfaceIfReady()
+    private void AddOutputs()
     {
-        if (!IsOpen || _surface is null || _surfaceAdded) return;
-        _helper?.AddSurface(_surface, false);
-        _surfaceAdded = true;
+        if (!IsOpen || _helper is null) return;
+        foreach (var surface in _outputs.Keys)
+        {
+            if (_added.Add(surface)) _helper.AddSurface(surface, false);
+        }
         UpdateAspectRatio();
+    }
+
+    private void RemoveOutputs()
+    {
+        foreach (var surface in _added) _helper?.RemoveSurface(surface);
+        _added.Clear();
     }
 
     private void ApplyOrientation()
@@ -146,34 +207,34 @@ public sealed class UvcCamera : IDisposable
     {
         if (Mode is not { } mode) return;
         var shown = Orientation.Apply(mode);
-        _view?.SetAspectRatio(shown.Width, shown.Height);
+        foreach (var view in _outputs.Values) view.SetAspectRatio(shown.Width, shown.Height);
     }
 
     private void OnOpened()
     {
         if (_helper is null) return;
 
-        VideoMode? saved = Preferences.Default.ContainsKey("width")
-            ? new VideoMode(Preferences.Default.Get("width", 0), Preferences.Default.Get("height", 0))
-            : null;
-        var mode = VideoMode.Choose(Sizes().Select(s => new VideoMode(s.Width, s.Height)), saved);
-        if (mode is { } m && FindSize(m) is { } size) _helper.PreviewSize = size;
+        VideoMode? saved = Saved_("width") is { } w && Saved_("height") is { } h ? new VideoMode(w, h) : null;
+        var mode = VideoMode.Choose(Sizes().Select(x => new VideoMode(x.Width, x.Height)), saved);
+        var size = mode is { } m ? PickSize(m, Saved_("format"), Saved_("fps")) : null;
+        if (size is not null) _helper.PreviewSize = size;
 
         _helper.StartPreview();
         _helper.SetButtonCallback(new ButtonCallback(this));
 
         var actual = _helper.PreviewSize;
         Mode = actual is null ? mode : new VideoMode(actual.Width, actual.Height);
+        _type = actual?.Type;
+        FrameRate = actual?.Fps;
         IsOpen = true;
         ApplyOrientation();
-        AddSurfaceIfReady();
+        AddOutputs();
         StateChanged?.Invoke();
     }
 
     private void OnClosed()
     {
-        if (_surfaceAdded) _helper?.RemoveSurface(_surface);
-        _surfaceAdded = false;
+        RemoveOutputs();
         IsOpen = IsRecording = false;
         Mode = null;
         StateChanged?.Invoke();
@@ -199,11 +260,12 @@ public sealed class UvcCamera : IDisposable
         public void OnCancel(UsbDevice? device) => camera.Report("USB permission was not granted. Replug the camera to try again.");
     }
 
-    private sealed class PhotoCallback(UvcCamera camera, string path)
+    private sealed class PhotoCallback(UvcCamera camera, string path, double tilt)
         : Java.Lang.Object, IImageCaptureApi.IOnImageCaptureCallback
     {
         public void OnImageSaved(IImageCaptureApi.OutputFileResults results)
         {
+            if (tilt != 0) Photos.Rotate(path, tilt);
             MediaIndex.Add(path);
             MainThread.BeginInvokeOnMainThread(() => camera.Saved?.Invoke());
             camera.Report("Photo saved");

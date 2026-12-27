@@ -22,6 +22,12 @@ public class MainActivity : MauiAppCompatActivity
         IsRunning = true;
     }
 
+    protected override void OnResume()
+    {
+        base.OnResume();
+        Camera.FloatingWindow.Hide();
+    }
+
     protected override void OnDestroy()
     {
         IsRunning = false;

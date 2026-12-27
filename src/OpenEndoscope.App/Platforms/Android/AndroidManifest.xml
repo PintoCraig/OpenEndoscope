@@ -12,6 +12,9 @@
   <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />
   <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
 
+  <!-- Only for the optional floating preview; Android asks the user separately. -->
+  <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+
   <!-- Requested by the camera library but not needed here. -->
   <uses-permission android:name="android.permission.RECORD_AUDIO" tools:node="remove" />
   <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" tools:node="remove" />

@@ -16,6 +16,13 @@ public class CameraPage : ContentPage
     private readonly Button _shutter;
     private readonly ImageButton _gallery;
     private readonly IDispatcherTimer _clock;
+    private readonly CameraPreview _preview;
+    private readonly Grid _stage;
+    private readonly Grid _compare;
+    private readonly Image _reference;
+    private readonly VerticalStackLayout _anglePanel;
+    private readonly VerticalStackLayout _brightnessPanel;
+    private readonly Slider _brightness;
     private DateTime _recordingStarted;
     private CaptureKind _kind = CaptureKind.Photo;
     private int _toastId;
@@ -26,7 +33,7 @@ public class CameraPage : ContentPage
         NavigationPage.SetHasNavigationBar(this, false);
         BackgroundColor = Colors.Black;
 
-        var preview = new CameraPreview
+        _preview = new CameraPreview
         {
             Camera = camera,
             HorizontalOptions = LayoutOptions.Center,
@@ -41,23 +48,52 @@ public class CameraPage : ContentPage
         _timer = Text("", 16);
         _timer.TextColor = Color.FromArgb("#FF5252");
         _timer.VerticalOptions = LayoutOptions.Start;
-        _timer.Margin = new Thickness(0, 72, 0, 0);
+        _timer.Margin = new Thickness(0, 130, 0, 0);
 
         _resolution = TextButton("Resolution", ChooseResolution);
-        var topBar = new HorizontalStackLayout
+        var topBar = new VerticalStackLayout
         {
-            Spacing = 12,
+            Spacing = 8,
             Padding = 8,
-            HorizontalOptions = LayoutOptions.Center,
             VerticalOptions = LayoutOptions.Start,
             Children =
             {
-                Icon("rotate.png", "Rotate", () => Turn(o => o.RotateClockwise())),
-                Icon("mirror.png", "Mirror", () => Turn(o => o.ToggleMirror())),
-                Icon("flip.png", "Flip", () => Turn(o => o.ToggleFlip())),
-                _resolution,
+                Row(
+                    Icon("rotate.png", "Rotate 90 degrees", () => Turn(o => o.RotateClockwise())),
+                    Icon("mirror.png", "Mirror", () => Turn(o => o.ToggleMirror())),
+                    Icon("flip.png", "Flip", () => Turn(o => o.ToggleFlip())),
+                    Icon("angle.png", "Free angle", () => Toggle(_anglePanel!)),
+                    Icon("brightness.png", "Brightness", ShowBrightness)),
+                Row(
+                    Icon("compare.png", "Compare with a photo", PickReference),
+                    Icon("floating.png", "Floating window", Float),
+                    Icon("settings.png", "Settings", OpenSettings),
+                    _resolution),
             },
         };
+
+        var dial = new AngleDial();
+        dial.AngleChanged += angle =>
+        {
+            _camera.Tilt = angle;
+            _preview.Rotation = angle;
+        };
+        _anglePanel = Panel(dial, TextButton("Reset", () => dial.Angle = 0));
+
+        _brightness = new Slider { Minimum = 0, Maximum = 100, WidthRequest = 260 };
+        _brightness.ValueChanged += (_, e) => _camera.Brightness = (int)e.NewValue;
+        _brightnessPanel = Panel(Text("Brightness", 14), _brightness);
+
+        _reference = new Image { Aspect = Aspect.AspectFit };
+        var closeCompare = TextButton("✕ Stop comparing", () => SetReference(null));
+        closeCompare.HorizontalOptions = LayoutOptions.Center;
+        closeCompare.VerticalOptions = LayoutOptions.Start;
+        _compare = new Grid { Children = { _reference, closeCompare }, IsVisible = false };
+
+        // Holds the reference photo and the live picture, one above the other or side by side.
+        _stage = new Grid { IsClippedToBounds = true };
+        _stage.Children.Add(_compare);
+        _stage.Children.Add(_preview);
 
         _photoMode = TextButton("Photo", () => SelectKind(CaptureKind.Photo));
         _videoMode = TextButton("Video", () => SelectKind(CaptureKind.Video));
@@ -104,7 +140,7 @@ public class CameraPage : ContentPage
             },
         };
 
-        Content = new Grid { Children = { preview, _hint, _toast, _timer, topBar, bottomBar } };
+        Content = new Grid { Children = { _stage, _hint, _toast, _timer, topBar, bottomBar, _anglePanel, _brightnessPanel } };
 
         _clock = Dispatcher.CreateTimer();
         _clock.Interval = TimeSpan.FromMilliseconds(500);
@@ -139,6 +175,84 @@ public class CameraPage : ContentPage
         _camera.StopRecording();
         DeviceDisplay.Current.KeepScreenOn = false;
         base.OnDisappearing();
+    }
+
+    protected override void OnSizeAllocated(double width, double height)
+    {
+        base.OnSizeAllocated(width, height);
+        ArrangeStage();
+    }
+
+    private void ArrangeStage()
+    {
+        var comparing = _compare.IsVisible;
+        var sideBySide = Width > Height;
+        _stage.Margin = comparing ? new Thickness(0, 124, 0, 160) : 0;
+        _stage.RowDefinitions.Clear();
+        _stage.ColumnDefinitions.Clear();
+        if (comparing && sideBySide)
+        {
+            _stage.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
+            _stage.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
+        }
+        else if (comparing)
+        {
+            _stage.RowDefinitions.Add(new RowDefinition(GridLength.Star));
+            _stage.RowDefinitions.Add(new RowDefinition(GridLength.Star));
+        }
+        Grid.SetRow(_preview, comparing && !sideBySide ? 1 : 0);
+        Grid.SetColumn(_preview, comparing && sideBySide ? 1 : 0);
+    }
+
+    private void SetReference(string? path)
+    {
+        _reference.Source = path is null ? null : ImageSource.FromFile(path);
+        _compare.IsVisible = path is not null;
+        ArrangeStage();
+    }
+
+    private async void PickReference() =>
+        await Navigation.PushAsync(new GalleryPage(file => SetReference(file.Path)));
+
+    private async void OpenSettings() => await Navigation.PushAsync(new SettingsPage(_camera));
+
+    private void Float()
+    {
+        if (!_camera.IsOpen)
+        {
+            ShowToast("No camera connected");
+        }
+        else if (!FloatingWindow.IsAllowed)
+        {
+            ShowToast("Allow OpenEndoscope to display over other apps, then try again");
+            FloatingWindow.AskPermission();
+        }
+        else
+        {
+            FloatingWindow.Show(_camera);
+            Platform.CurrentActivity?.MoveTaskToBack(true);
+        }
+    }
+
+    private void Toggle(VisualElement panel)
+    {
+        var show = !panel.IsVisible;
+        _anglePanel.IsVisible = _brightnessPanel.IsVisible = false;
+        panel.IsVisible = show;
+    }
+
+    private void ShowBrightness()
+    {
+        if (!_brightnessPanel.IsVisible)
+        {
+            if (_camera.Brightness is not { } current)
+            {
+                ShowToast(_camera.IsOpen ? "This camera has no brightness control" : "No camera connected");
+                return;
+            }
+            _brightness.Value = current;
+        }
+        Toggle(_brightnessPanel);
     }
 
     private void Turn(Func<ViewOrientation, ViewOrientation> change) => _camera.SetOrientation(change(_camera.Orientation));
@@ -203,6 +317,11 @@ public class CameraPage : ContentPage
     private void Refresh()
     {
         _hint.IsVisible = !_camera.IsOpen;
+        if (!_camera.IsOpen)
+        {
+            _brightnessPanel.IsVisible = false;
+            FloatingWindow.Hide();
+        }
         _resolution.Text = _camera.Mode?.ToString() ?? "Resolution";
         _photoMode.TextColor = _kind == CaptureKind.Photo ? Colors.Yellow : Colors.White;
         _videoMode.TextColor = _kind == CaptureKind.Video ? Colors.Yellow : Colors.White;
@@ -227,6 +346,31 @@ public class CameraPage : ContentPage
         _toast.Text = message;
         await Task.Delay(2500);
         if (id == _toastId) _toast.Text = "";
+    }
+
+    private static HorizontalStackLayout Row(params View[] children)
+    {
+        var row = new HorizontalStackLayout { Spacing = 12, HorizontalOptions = LayoutOptions.Center };
+        foreach (var child in children) row.Children.Add(child);
+        return row;
+    }
+
+    private static VerticalStackLayout Panel(params View[] children)
+    {
+        var panel = new VerticalStackLayout
+        {
+            Spacing = 8,
+            IsVisible = false,
+            HorizontalOptions = LayoutOptions.Center,
+            VerticalOptions = LayoutOptions.End,
+            Margin = new Thickness(0, 0, 0, 170),
+        };
+        foreach (var child in children)
+        {
+            child.HorizontalOptions = LayoutOptions.Center;
+            panel.Children.Add(child);
+        }
+        return panel;
     }
 
     private static Label Text(string text, double size) => new()

@@ -1,41 +1,48 @@
+using Android.Graphics;
 using Android.Views;
 using Com.Serenegiant.Widget;
 using Microsoft.Maui.Handlers;
 
 namespace OpenEndoscope.App.Camera;
 
-/// <summary>The live picture. Hands its Android surface to the camera while it is on screen.</summary>
+/// <summary>The live picture inside the app.</summary>
 public class CameraPreview : Microsoft.Maui.Controls.View
 {
     public UvcCamera? Camera { get; set; }
 }
 
-public class CameraPreviewHandler() : ViewHandler<CameraPreview, AspectRatioSurfaceView>(ViewMapper)
+public class CameraPreviewHandler() : ViewHandler<CameraPreview, AspectRatioTextureView>(ViewMapper)
 {
-    private SurfaceListener? _listener;
+    protected override AspectRatioTextureView CreatePlatformView() => new(Context);
 
-    protected override AspectRatioSurfaceView CreatePlatformView() => new(Context);
-
-    protected override void ConnectHandler(AspectRatioSurfaceView platformView)
+    protected override void ConnectHandler(AspectRatioTextureView platformView)
     {
         base.ConnectHandler(platformView);
-        _listener = new SurfaceListener(VirtualView, platformView);
-        platformView.Holder!.AddCallback(_listener);
+        platformView.SurfaceTextureListener = new SurfaceFeed(VirtualView.Camera!, platformView);
     }
+}
 
-    protected override void DisconnectHandler(AspectRatioSurfaceView platformView)
+/// <summary>Sends the camera's picture to a texture view for as long as the view has a surface.</summary>
+public sealed class SurfaceFeed(UvcCamera camera, AspectRatioTextureView view)
+    : Java.Lang.Object, TextureView.ISurfaceTextureListener
+{
+    private Surface? _surface;
+
+    public void OnSurfaceTextureAvailable(SurfaceTexture surface, int width, int height)
     {
-        platformView.Holder!.RemoveCallback(_listener);
-        base.DisconnectHandler(platformView);
+        _surface = new Surface(surface);
+        camera.AttachOutput(_surface, view);
     }
 
-    private sealed class SurfaceListener(CameraPreview preview, AspectRatioSurfaceView view)
-        : Java.Lang.Object, ISurfaceHolderCallback
+    public bool OnSurfaceTextureDestroyed(SurfaceTexture surface)
     {
-        public void SurfaceCreated(ISurfaceHolder holder) => preview.Camera?.AttachSurface(holder.Surface!, view);
-
-        public void SurfaceChanged(ISurfaceHolder holder, Android.Graphics.Format format, int width, int height) { }
-
-        public void SurfaceDestroyed(ISurfaceHolder holder) => preview.Camera?.DetachSurface();
+        if (_surface is not null) camera.DetachOutput(_surface);
+        _surface?.Release();
+        _surface = null;
+        return true;
     }
+
+    public void OnSurfaceTextureSizeChanged(SurfaceTexture surface, int width, int height) { }
+
+    public void OnSurfaceTextureUpdated(SurfaceTexture surface) { }
 }
