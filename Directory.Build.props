@@ -12,4 +12,9 @@
   <PropertyGroup Condition="'$(ANDROID_HOME)' == '' AND '$(OS)' == 'Windows_NT' AND Exists('$(LOCALAPPDATA)\Android\Sdk')">
     <AndroidSdkDirectory>$(LOCALAPPDATA)\Android\Sdk</AndroidSdkDirectory>
   </PropertyGroup>
+
+  <!-- Pinned so local and release builds use the same MAUI. -->
+  <PropertyGroup>
+    <MauiVersion>10.0.130</MauiVersion>
+  </PropertyGroup>
 </Project>
