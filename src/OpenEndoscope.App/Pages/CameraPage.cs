@@ -11,6 +11,7 @@ public class CameraPage : ContentPage
     private readonly Label _toast;
     private readonly Label _timer;
     private readonly Button _resolution;
+    private ImageButton? _enhance;
     private readonly Button _photoMode;
     private readonly Button _videoMode;
     private readonly Button _shutter;
@@ -32,6 +33,8 @@ public class CameraPage : ContentPage
         _camera = camera;
         NavigationPage.SetHasNavigationBar(this, false);
         BackgroundColor = Colors.Black;
+        // Keeps the controls clear of the status bar, navigation bar and screen cut-outs.
+        SafeAreaEdges = new SafeAreaEdges(SafeAreaRegions.Container);
 
         _preview = new CameraPreview
         {
@@ -65,6 +68,7 @@ public class CameraPage : ContentPage
                     Icon("angle.png", "Free angle", () => Toggle(_anglePanel!)),
                     Icon("brightness.png", "Brightness", ShowBrightness)),
                 Row(
+                    (_enhance = Icon("enhance.png", "Auto brightness, contrast and white balance", ToggleEnhance)),
                     Icon("compare.png", "Compare with a photo", PickReference),
                     Icon("floating.png", "Floating window", Float),
                     Icon("settings.png", "Settings", OpenSettings),
@@ -159,7 +163,9 @@ public class CameraPage : ContentPage
         DeviceDisplay.Current.KeepScreenOn = true;
 
         var camera = await Permissions.RequestAsync<Permissions.Camera>();
-        var storage = await Permissions.RequestAsync<Permissions.StorageWrite>();
+        var storage = OperatingSystem.IsAndroidVersionAtLeast(30)
+            ? PermissionStatus.Granted
+            : await Permissions.RequestAsync<Permissions.StorageWrite>();
         if (camera != PermissionStatus.Granted || storage != PermissionStatus.Granted)
         {
             _hint.Text = "Camera and storage permissions are needed. Grant them in Android settings.";
@@ -232,6 +238,13 @@ public class CameraPage : ContentPage
             FloatingWindow.Show(_camera);
             Platform.CurrentActivity?.MoveTaskToBack(true);
         }
+    }
+
+    private void ToggleEnhance()
+    {
+        _camera.AutoEnhance = !_camera.AutoEnhance;
+        ShowToast(_camera.AutoEnhance ? "Auto picture on (not applied to videos)" : "Auto picture off");
+        Refresh();
     }
 
     private void Toggle(VisualElement panel)
@@ -317,6 +330,7 @@ public class CameraPage : ContentPage
     private void Refresh()
     {
         _hint.IsVisible = !_camera.IsOpen;
+        _enhance!.BackgroundColor = Color.FromArgb(_camera.AutoEnhance ? "#FFB300" : "#80000000");
         if (!_camera.IsOpen)
         {
             _brightnessPanel.IsVisible = false;

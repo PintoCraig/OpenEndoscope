@@ -26,23 +26,28 @@ public class CameraPreviewHandler() : ViewHandler<CameraPreview, AspectRatioText
 public sealed class SurfaceFeed(UvcCamera camera, AspectRatioTextureView view)
     : Java.Lang.Object, TextureView.ISurfaceTextureListener
 {
-    private Surface? _surface;
+    private Surface? _output;
+    private EnhanceRenderer? _renderer;
 
     public void OnSurfaceTextureAvailable(SurfaceTexture surface, int width, int height)
     {
-        _surface = new Surface(surface);
-        camera.AttachOutput(_surface, view);
+        _output = new Surface(surface);
+        _renderer = new EnhanceRenderer(camera, _output, width, height);
+        if (_renderer.Input is { } input) camera.AttachOutput(input, view);
     }
 
     public bool OnSurfaceTextureDestroyed(SurfaceTexture surface)
     {
-        if (_surface is not null) camera.DetachOutput(_surface);
-        _surface?.Release();
-        _surface = null;
+        if (_renderer?.Input is { } input) camera.DetachOutput(input);
+        _renderer?.Release();
+        _output?.Release();
+        _renderer = null;
+        _output = null;
         return true;
     }
 
-    public void OnSurfaceTextureSizeChanged(SurfaceTexture surface, int width, int height) { }
+    public void OnSurfaceTextureSizeChanged(SurfaceTexture surface, int width, int height) =>
+        _renderer?.Resize(width, height);
 
     public void OnSurfaceTextureUpdated(SurfaceTexture surface) { }
 }

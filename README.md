@@ -10,6 +10,8 @@ standard USB Video Class (UVC). No accounts, no ads, no analytics, and no intern
 - Rotate in 90 degree steps or to any angle with a dial, mirror and flip.
   A free angle is applied to the live view and photos, not to videos
 - Brightness, if the camera has that control
+- Optional auto white balance, contrast and brightness for dim pictures, applied to the live view and
+  photos, not to videos
 - Resolution, image format and frame rate, as far as the camera offers a choice
 - Compare the live view with a saved photo
 - Floating preview on top of other apps (needs the "display over other apps" permission)
@@ -75,14 +77,12 @@ On Android 11 and newer, use *Developer options > Wireless debugging* instead.
 | `src/OpenEndoscope.Uvc` | .NET binding for the UVCAndroid library |
 | `tests/OpenEndoscope.Core.Tests` | Unit tests |
 
-## Why it targets Android API 28
+## Android versions
 
-An Android app declares a "target" version: the newest Android behaviour it says it is built for.
-This app declares Android 9 (API 28) but still installs and runs on newer versions.
+Runs on Android 8.0 and newer, and targets Android 16 (API 36).
 
-The reason is a known fault in Android 10: it denies permission to use a USB camera to apps that
-target anything newer than API 28. Google Play only accepts apps that target a recent version, so
-this app is installed by downloading the APK ("sideloading") instead.
+Android 10 is the doubtful one: it has a known fault where it can refuse USB camera permission to apps
+that target a recent version. This has not been tested here.
 
 ## Licence
 

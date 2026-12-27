@@ -14,6 +14,7 @@ public class SettingsPage : ContentPage
         _camera = camera;
         Title = "Settings";
         BackgroundColor = Colors.Black;
+        SafeAreaEdges = new SafeAreaEdges(SafeAreaRegions.Container);
 
         // The app is dark throughout; the default control colours assume a light page.
         var text = new Style(typeof(Label)) { Setters = { new Setter { Property = Label.TextColorProperty, Value = Colors.White } } };

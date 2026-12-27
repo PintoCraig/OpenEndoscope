@@ -20,6 +20,7 @@ public sealed class UvcCamera : IDisposable
     private readonly HashSet<Surface> _added = [];
     private int? _type;
 
+
     public bool IsOpen { get; private set; }
     public bool IsRecording { get; private set; }
     public VideoMode? Mode { get; private set; }
@@ -82,6 +83,27 @@ public sealed class UvcCamera : IDisposable
         }
     }
 
+    /// <summary>
+    /// Software white balance, contrast and brightness for the screen and saved photos. Videos are
+    /// recorded straight from the camera and are not affected.
+    /// </summary>
+    public bool AutoEnhance
+    {
+        get => _enhance;
+        set
+        {
+            _enhance = value;
+            Preferences.Default.Set("enhance", value);
+            Correction = ColorCorrection.None;
+        }
+    }
+
+    // Read by the renderer threads for every frame.
+    private volatile bool _enhance = Preferences.Default.Get("enhance", false);
+
+    /// <summary>What is currently applied on screen; set by the renderer.</summary>
+    public ColorCorrection Correction { get; set; } = ColorCorrection.None;
+
     private void Restart(VideoMode mode, int? type, int? fps)
     {
         if (!IsOpen || IsRecording || _helper is null) return;
@@ -143,7 +165,7 @@ public sealed class UvcCamera : IDisposable
     {
         if (!IsOpen || _helper is null) return;
         var options = new IImageCaptureApi.OutputFileOptions.Builder(new Java.IO.File(path)).Build();
-        _helper.TakePicture(options, new PhotoCallback(this, path, Tilt));
+        _helper.TakePicture(options, new PhotoCallback(this, path, AutoEnhance ? Correction : null, Tilt));
     }
 
     public void StartRecording(string path)
@@ -260,12 +282,12 @@ public sealed class UvcCamera : IDisposable
         public void OnCancel(UsbDevice? device) => camera.Report("USB permission was not granted. Replug the camera to try again.");
     }
 
-    private sealed class PhotoCallback(UvcCamera camera, string path, double tilt)
+    private sealed class PhotoCallback(UvcCamera camera, string path, ColorCorrection? correction, double tilt)
         : Java.Lang.Object, IImageCaptureApi.IOnImageCaptureCallback
     {
         public void OnImageSaved(IImageCaptureApi.OutputFileResults results)
         {
-            if (tilt != 0) Photos.Rotate(path, tilt);
+            Photos.Adjust(path, correction, tilt);
             MediaIndex.Add(path);
             MainThread.BeginInvokeOnMainThread(() => camera.Saved?.Invoke());
             camera.Report("Photo saved");

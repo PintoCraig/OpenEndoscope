@@ -45,6 +45,7 @@ public class GalleryPage : ContentPage
     {
         _pick = pick;
         BackgroundColor = Colors.Black;
+        SafeAreaEdges = new SafeAreaEdges(SafeAreaRegions.Container);
 
         _list = new CollectionView
         {
