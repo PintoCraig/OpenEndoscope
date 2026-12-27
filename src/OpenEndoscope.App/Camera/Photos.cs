@@ -19,10 +19,7 @@ public static class Photos
         var (width, height) = (source.Width, source.Height);
         var pixels = new int[width * height];
         source.GetPixels(pixels, 0, width, 0, 0, width, height);
-        if (correction is { } c)
-        {
-            for (var i = 0; i < pixels.Length; i++) pixels[i] = c.Apply(pixels[i]);
-        }
+        if (correction is { } c) pixels = c.Apply(pixels, width, height);
         using var corrected = Bitmap.CreateBitmap(pixels, width, height, Bitmap.Config.Argb8888!)!;
 
         using var matrix = new Matrix();

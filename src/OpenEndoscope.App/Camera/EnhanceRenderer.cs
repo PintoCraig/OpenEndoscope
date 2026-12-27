@@ -30,22 +30,47 @@ public sealed class EnhanceRenderer : Java.Lang.Object, SurfaceTexture.IOnFrameA
     // Keep in step with ColorCorrection.Apply, which does the same to saved photos.
     private const string FragmentShader = """
         #extension GL_OES_EGL_image_external : require
-        precision mediump float;
+        precision highp float;
         uniform samplerExternalOES frame;
+        uniform bool enhance;
+        uniform vec2 texel;
         uniform vec3 gain;
-        uniform float black;
+        uniform vec3 black;
         uniform float lift;
-        uniform float highlight;
         varying vec2 uv;
+        const vec3 weights = vec3(0.299, 0.587, 0.114);
+
+        vec3 denoise(vec3 c) {
+            float luma = dot(c, weights);
+            vec4 sum = vec4(0.0);
+            for (int y = -1; y <= 1; y++) {
+                for (int x = -1; x <= 1; x++) {
+                    vec3 other = texture2D(frame, uv + vec2(float(x), float(y)) * 2.0 * texel).rgb;
+                    float difference = (dot(other, weights) - luma) / 0.045;
+                    sum += vec4(other, 1.0) * exp(-difference * difference);
+                }
+            }
+            vec3 smoothed = sum.rgb / sum.a;
+            return smoothed + (luma - dot(smoothed, weights)) * clamp(0.35 + luma * 1.5, 0.0, 1.0);
+        }
+
+        float largest(vec3 c) { return max(c.r, max(c.g, c.b)); }
+
         void main() {
             vec3 c = texture2D(frame, uv).rgb;
-            float fade = clamp((max(c.r, max(c.g, c.b)) - highlight) / (1.0 - highlight), 0.0, 1.0);
-            c *= mix(gain, vec3(1.0), fade);
-            c = clamp((c - black) / (1.0 - black), 0.0, 1.0);
-            float scale = lift / (1.0 + (lift - 1.0) * dot(c, vec3(0.299, 0.587, 0.114)));
-            float largest = max(c.r, max(c.g, c.b));
-            if (largest * scale > 1.0) scale = 1.0 / largest;
-            gl_FragColor = vec4(c * scale, 1.0);
+            if (enhance) {
+                c = denoise(c);
+                float fade = smoothstep(0.8, 1.0, largest(c));
+                c = mix(max((c - black) / (1.0 - black), 0.0) * gain, vec3(dot(c, weights)), fade);
+                float luma = clamp(dot(c, weights), 0.0, 1.0);
+                float scale = lift / (1.0 + (lift - 1.0) * luma);
+                float bright = luma * scale;
+                c = (c - luma) * scale * clamp(0.35 + luma * 8.0, 0.0, 1.0);
+                float most = largest(c);
+                if (most > 1.0 - bright) c *= (1.0 - bright) / max(most, 0.0001);
+                c += bright;
+            }
+            gl_FragColor = vec4(c, 1.0);
         }
         """;
 
@@ -61,7 +86,8 @@ public sealed class EnhanceRenderer : Java.Lang.Object, SurfaceTexture.IOnFrameA
     private FloatBuffer? _quad;
     private int _program;
     private long _sampledAt;
-    private ColorCorrection _correction = ColorCorrection.None;
+    private ColorCorrection? _correction;
+    private int _width, _height;
     private bool _released;
 
     public Surface? Input { get; private set; }
@@ -69,12 +95,17 @@ public sealed class EnhanceRenderer : Java.Lang.Object, SurfaceTexture.IOnFrameA
     public EnhanceRenderer(UvcCamera camera, Surface output, int width, int height)
     {
         _camera = camera;
+        (_width, _height) = (width, height);
         _thread.Start();
         _handler = new Handler(_thread.Looper!);
         Run(() => Setup(output, width, height));
     }
 
-    public void Resize(int width, int height) => _handler.Post(() => _texture?.SetDefaultBufferSize(width, height));
+    public void Resize(int width, int height) => _handler.Post(() =>
+    {
+        (_width, _height) = (width, height);
+        _texture?.SetDefaultBufferSize(width, height);
+    });
 
     public void OnFrameAvailable(SurfaceTexture? surfaceTexture)
     {
@@ -162,13 +193,14 @@ public sealed class EnhanceRenderer : Java.Lang.Object, SurfaceTexture.IOnFrameA
 
         if (!_camera.AutoEnhance)
         {
-            _correction = ColorCorrection.None;
+            _correction = null;
         }
-        else if (SystemClock.UptimeMillis() - _sampledAt >= SampleEveryMs)
+        else if (_correction is null || SystemClock.UptimeMillis() - _sampledAt >= SampleEveryMs)
         {
             _sampledAt = SystemClock.UptimeMillis();
-            _correction = _correction.Towards(Sample(), 0.4f);
-            _camera.Correction = _correction;
+            var target = Sample();
+            _correction = _correction?.Towards(target, 0.4f) ?? target;
+            _camera.Correction = _correction.Value;
         }
 
         var size = new int[2];
@@ -181,7 +213,7 @@ public sealed class EnhanceRenderer : Java.Lang.Object, SurfaceTexture.IOnFrameA
     /// <summary>Draws a small uncorrected copy, never shown, and analyses it.</summary>
     private ColorCorrection Sample()
     {
-        Render(SampleWidth, SampleHeight, ColorCorrection.None);
+        Render(SampleWidth, SampleHeight, null);
         using var buffer = ByteBuffer.AllocateDirect(SampleWidth * SampleHeight * 4);
         GLES20.GlReadPixels(0, 0, SampleWidth, SampleHeight, GLES20.GlRgba, GLES20.GlUnsignedByte, buffer);
         var bytes = new byte[SampleWidth * SampleHeight * 4];
@@ -196,7 +228,7 @@ public sealed class EnhanceRenderer : Java.Lang.Object, SurfaceTexture.IOnFrameA
         return ColorCorrection.Analyze(pixels);
     }
 
-    private void Render(int width, int height, ColorCorrection c)
+    private void Render(int width, int height, ColorCorrection? correction)
     {
         GLES20.GlViewport(0, 0, width, height);
         GLES20.GlUseProgram(_program);
@@ -204,10 +236,14 @@ public sealed class EnhanceRenderer : Java.Lang.Object, SurfaceTexture.IOnFrameA
         GLES20.GlEnableVertexAttribArray(position);
         GLES20.GlVertexAttribPointer(position, 2, GLES20.GlFloat, false, 0, _quad);
         GLES20.GlUniformMatrix4fv(Uniform("transform"), 1, false, _transform, 0);
-        GLES20.GlUniform3f(Uniform("gain"), c.Red, c.Green, c.Blue);
-        GLES20.GlUniform1f(Uniform("black"), c.Black);
-        GLES20.GlUniform1f(Uniform("lift"), c.Lift);
-        GLES20.GlUniform1f(Uniform("highlight"), ColorCorrection.HighlightStart);
+        GLES20.GlUniform1i(Uniform("enhance"), correction is null ? 0 : 1);
+        if (correction is { } c)
+        {
+            GLES20.GlUniform2f(Uniform("texel"), 1f / _width, 1f / _height);
+            GLES20.GlUniform3f(Uniform("gain"), c.Red, c.Green, c.Blue);
+            GLES20.GlUniform3f(Uniform("black"), c.BlackRed, c.BlackGreen, c.BlackBlue);
+            GLES20.GlUniform1f(Uniform("lift"), c.Lift);
+        }
         GLES20.GlDrawArrays(GLES20.GlTriangleStrip, 0, 4);
     }
 
